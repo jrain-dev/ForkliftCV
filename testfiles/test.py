@@ -1,4 +1,3 @@
-# test_picamera2.py
 from picamera2 import Picamera2
 import cv2
 import time
