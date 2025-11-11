@@ -1,10 +1,7 @@
 from ultralytics import YOLO
 
-model = YOLO('yolo11n.pt')
+model = YOLO('yolov8n.pt')
 
-model.export(format='onnx', 
-            batch=1, 
-            device='cpu', 
-            simplify=True, 
-            imgsz=640, 
-            dynamic=True)
+model.export(format='openvino')
+
+ov_model = YOLO("yolov8n_openvino_model/")

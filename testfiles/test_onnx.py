@@ -2,30 +2,80 @@ import cv2
 import time
 import os
 import numpy as np
-from picamera2 import Picamera2
-from yolov8_onnx import DetectEngine
+
+# Optional imports with fallbacks
+try:
+    from picamera2 import Picamera2
+    HAVE_PICAMERA2 = True
+except Exception:
+    Picamera2 = None
+    HAVE_PICAMERA2 = False
+
+try:
+    # try to import an external DetectEngine if provided in the project
+    from yolov8_onnx import DetectEngine
+    HAVE_DETECT_ENGINE = True
+except Exception:
+    DetectEngine = None
+    HAVE_DETECT_ENGINE = False
 
 os.system("clear")
 print("🚀 Starting dual-camera YOLO ONNX person detection...")
 
 # --- Camera setup ---
-picam2_a = Picamera2(0)
-picam2_b = Picamera2(1)
+# Camera setup with fallback to OpenCV VideoCapture or dummy frames
+use_video_capture = False
+if HAVE_PICAMERA2:
+    try:
+        picam2_a = Picamera2(0)
+        picam2_b = Picamera2(1)
+        config_a = {"size": (256, 192), "format": "RGB888"}
+        config_b = {"size": (640, 480), "format": "RGB888"}
+        picam2_a.configure(picam2_a.create_preview_configuration(main=config_a))
+        picam2_b.configure(picam2_b.create_preview_configuration(main=config_b))
+        picam2_a.start()
+        picam2_b.start()
+    except Exception:
+        HAVE_PICAMERA2 = False
 
-config_a = {"size": (256, 192), "format": "RGB888"}
-config_b = {"size": (640, 480), "format": "RGB888"}
+if not HAVE_PICAMERA2:
+    # Try OpenCV VideoCapture for one or two webcams
+    cap0 = cv2.VideoCapture(0)
+    cap1 = cv2.VideoCapture(1)
+    if cap0.isOpened() or cap1.isOpened():
+        use_video_capture = True
+    else:
+        # fallback to dummy frames
+        cap0 = cap1 = None
 
-picam2_a.configure(picam2_a.create_preview_configuration(main=config_a))
-picam2_b.configure(picam2_b.create_preview_configuration(main=config_b))
+# Provide a minimal DetectEngine fallback if the external one is missing.
+if not HAVE_DETECT_ENGINE:
+    import onnxruntime as ort
 
-picam2_a.start()
-picam2_b.start()
+    class DetectEngine:
+        def __init__(self, model_path="models/yolo11n-pose.onnx", image_size=640, conf_thres=0.45, iou_thres=0.45):
+            self.model_path = model_path
+            self.image_size = image_size
+            self.conf_thres = conf_thres
+            self.iou_thres = iou_thres
+            self.session = None
+            if os.path.exists(model_path):
+                try:
+                    self.session = ort.InferenceSession(model_path)
+                    self.input_name = self.session.get_inputs()[0].name
+                except Exception:
+                    self.session = None
+
+        def __call__(self, image):
+            # For now return empty detections if we can't run the model or can't decode outputs.
+            # A proper ONNX decode would be model-specific and is not implemented here.
+            return []
 
 engine = DetectEngine(
-    model_path="yolo11n.onnx",
-    image_size=640,       # gotta match model input
+    model_path="models/yolo11n-pose.onnx",
+    image_size=640,
     conf_thres=0.45,
-    iou_thres=0.45
+    iou_thres=0.45,
 )
 
 TARGET_MS = 200  # ms target for inference
@@ -50,14 +100,16 @@ def rescale_boxes(detections, src_shape, dst_shape):
     """Rescale Nx6 array from src_shape to dst_shape."""
     if detections is None or len(detections) == 0:
         return []
-
     h_ratio = dst_shape[0] / src_shape[0]
     w_ratio = dst_shape[1] / src_shape[1]
     rescaled = []
+    # Support lists of lists, numpy arrays, or model-specific outputs
     for det in detections:
-        if len(det) < 6:
+        arr = np.array(det).flatten()
+        if arr.size < 6:
             continue
-        x1, y1, x2, y2, conf, cls_id = det
+        # take the first 6 values: x1, y1, x2, y2, conf, cls
+        x1, y1, x2, y2, conf, cls_id = arr[:6]
         x1 = int(x1 * w_ratio)
         x2 = int(x2 * w_ratio)
         y1 = int(y1 * h_ratio)
