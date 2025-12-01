@@ -11,7 +11,7 @@ from datetime import datetime
 #Config
 YOLOPATH = "models/yolo11n-pose.pt"  
 RESOLUTION = (256, 192)
-FPS = 24
+FPS = 5
 NOISE = "sounds/alarm.mp3" 
 RECPATH = "detections"
 LOGPATH = os.path.join(RECPATH, "log.csv")
